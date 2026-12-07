@@ -46,6 +46,9 @@ public class PetValidator implements Validator {
 		else if (name.length() > MAX_NAME_LENGTH) {
 			errors.rejectValue("name", "size", "Name must be no more than 30 characters");
 		}
+		else if (name.length() < 2) {
+			errors.rejectValue("name", "nameTooShort", "Nmae must be more than 2 characters");
+		}
 
 		// type validation
 		if (pet.isNew() && pet.getType() == null) {

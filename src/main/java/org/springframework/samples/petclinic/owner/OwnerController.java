@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+import javax.print.attribute.standard.PageRanges;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -52,6 +54,7 @@ class OwnerController {
 
 	private final OwnerRepository owners;
 
+	// 需要某个依赖，直接声明字段，通过构造器接收——构造器依赖注入
 	public OwnerController(OwnerRepository owners) {
 		this.owners = owners;
 	}
@@ -61,6 +64,8 @@ class OwnerController {
 		dataBinder.setDisallowedFields("id", "*.id");
 	}
 
+	// @ModelAttribute("owner") 方法负责提前准备这个 Owner 对象；不带 ownerId 的查询请求会得到一个新对象，再绑定查询参数。
+	// required = false 允许请求没有ownerid因为这个方法同时服务新增和修改
 	@ModelAttribute("owner")
 	public Owner findOwner(@PathVariable(name = "ownerId", required = false) Integer ownerId) {
 		return ownerId == null ? new Owner()
@@ -75,12 +80,14 @@ class OwnerController {
 	}
 
 	@PostMapping("/owners/new")
-	public String processCreationForm(@Valid Owner owner, BindingResult result, RedirectAttributes redirectAttributes) {
+	public String processCreationForm(@Valid Owner owner, // @valid校验
+			BindingResult result, // @bindingresults接收错误
+			RedirectAttributes redirectAttributes) {
 		if (result.hasErrors()) {
 			redirectAttributes.addFlashAttribute("error", "There was an error in creating the owner.");
 			return VIEWS_OWNER_CREATE_OR_UPDATE_FORM;
 		}
-
+		// 校验通过后保存新增owner
 		this.owners.save(owner);
 		redirectAttributes.addFlashAttribute("message", "New Owner Created");
 		return "redirect:/owners/" + owner.getId();
@@ -92,10 +99,12 @@ class OwnerController {
 	}
 
 	@GetMapping("/owners")
-	public String processFindForm(@RequestParam(defaultValue = "1") int page, Owner owner, BindingResult result,
-			Model model, RedirectAttributes redirectAttributes) {
+	public String processFindForm(@RequestParam(defaultValue = "1") int page, Owner owner,
+			// 直接接收对象，后续通过owner.getLastName()
+			BindingResult result, Model model, RedirectAttributes redirectAttributes) {
 		// allow parameterless GET request for /owners to return all records
 		String lastName = owner.getLastName();
+		// 数据绑定，根据请求参数名词填充java对象的对应属性
 		if (lastName == null) {
 			lastName = ""; // empty string signifies broadest possible search
 		}
@@ -116,6 +125,7 @@ class OwnerController {
 		if (ownersResults.isEmpty()) {
 			// no owners found
 			result.rejectValue("lastName", "notFound", "not found");
+			// BindingResult result 可以先理解为接收数据绑定和校验错误的容器。这里表示给lastnme字段添加一个错误再把错误显示出来
 			return "owners/findOwners";
 		}
 
@@ -123,6 +133,8 @@ class OwnerController {
 			// 1 owner found
 			owner = ownersResults.iterator().next();
 			return "redirect:/owners/" + owner.getId();
+			// return "owners/ownerDetails"; // 在当前请求中渲染模板
+			// return "redirect:/owners/1"; // 让浏览器重新请求 /owners/1 跳转之后浏览器地址栏会发生变化
 		}
 
 		// multiple owners found
@@ -183,6 +195,23 @@ class OwnerController {
 				"Owner not found with id: " + ownerId + ". Please ensure the ID is correct "));
 		mav.addObject(owner);
 		return mav;
+	}
+
+	@GetMapping("/owners/practice")
+	public String practiceFindOwners(@RequestParam(name = "lastName", defaultValue = "") String lastName,
+			@RequestParam(name = "page", defaultValue = "1") int page, Model model) {
+
+		int currentPage = Math.max(page, 1);
+
+		Page<Owner> result = owners.findByLastNameStartingWith(lastName.strip(), PageRequest.of(currentPage - 1, 5));
+		model.addAttribute("owners", result.getContent());
+		model.addAttribute("keyword", lastName);
+		model.addAttribute("total", result.getTotalElements());
+		model.addAttribute("currentPage", currentPage);
+		model.addAttribute("hasPrevious", result.hasPrevious());
+		model.addAttribute("hasNext", result.hasNext());
+
+		return "owners/practice";
 	}
 
 }

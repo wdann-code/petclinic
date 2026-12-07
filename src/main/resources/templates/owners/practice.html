@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="https://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>主人查询练习</title>
+</head>
+<body>
+    <h1>主人查询</h1>
+
+    <form action="/owners/practice" method="get">
+        <input type="text"
+               name="lastName"
+               th:value="${keyword}"
+               placeholder="请输入姓氏开头">
+        <button type="submit">查询</button>
+    </form>
+
+    <p>
+        匹配总数：
+        <span th:text="${total}">0</span>
+        （本页最多显示 5 条）
+    </p>
+
+    <ul>
+        <li th:each="owner : ${owners}">
+            <a th:href="@{/owners/{id}(id=${owner.id})}"
+               th:text="${owner.firstName + ' ' + owner.lastName}">
+                主人姓名
+            </a>
+        </li>
+    </ul>
+    <div>
+        <a th:if="${hasPrevious}"
+       th:href="@{/owners/practice(lastName=${keyword}, page=${currentPage - 1})}">
+        上一页
+        </a>
+
+        <span th:text="${'第 ' + currentPage + ' 页'}">第 1 页</span>
+
+        <a th:if="${hasNext}"
+           th:href="@{/owners/practice(lastName=${keyword}, page=${currentPage + 1})}">
+            下一页
+        </a>
+    </div>
+</body>
+</html>

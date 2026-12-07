@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// 带姓名的实体基类
 package org.springframework.samples.petclinic.model;
 
 import jakarta.persistence.Column;

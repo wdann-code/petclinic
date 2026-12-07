@@ -19,12 +19,13 @@ package org.springframework.samples.petclinic.system;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 
-@Controller
+@Controller // 把类交给spring管理同时用它处理页面请求
 class WelcomeController {
 
-	@GetMapping("/")
+	@GetMapping("/") // 浏览器访问'/'时，执行这个方法
 	public String welcome() {
 		return "welcome";
+		// 选择templates/welcom.html作为页面模板
 	}
 
 }

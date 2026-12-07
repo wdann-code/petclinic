@@ -22,6 +22,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,6 +45,7 @@ import java.util.Optional;
  * @author Wick Dynex
  */
 @WebMvcTest(VisitController.class)
+// 配置测试环境，表示重点测试VisitController 的web行为，包括路由、参数绑定和校验
 @DisabledInNativeImage
 @DisabledInAotMode
 class VisitControllerTests {
@@ -53,8 +57,12 @@ class VisitControllerTests {
 	@Autowired
 	private MockMvc mockMvc;
 
+	// 模拟浏览器发送请求
+
 	@MockitoBean
 	private OwnerRepository owners;
+
+	// 模拟ownerreposiroty提供预设参数不用访问真实数据库
 
 	@BeforeEach
 	void init() {
@@ -64,6 +72,7 @@ class VisitControllerTests {
 		pet.setId(TEST_PET_ID);
 		given(this.owners.findById(TEST_OWNER_ID)).willReturn(Optional.of(owner));
 	}
+	// 在每个测试前准备主人和宠物
 
 	@Test
 	void initNewVisitForm() throws Exception {
@@ -116,6 +125,31 @@ class VisitControllerTests {
 			.andExpect(model().attributeHasFieldErrors("visit", "description"))
 			.andExpect(status().isOk())
 			.andExpect(view().name("pets/createOrUpdateVisitForm"));
+	}
+
+	@Test
+	void processNewVisitFormHasErrorsWhenDescriptionIsTooShort() throws Exception {
+		mockMvc
+			.perform(post("/owners/{ownerId}/pets/{petId}/visits/new", TEST_OWNER_ID, TEST_PET_ID)
+				.param("date", LocalDate.now().plusDays(1).toString())
+				.param("description", "检查"))
+			.andExpect(model().attributeHasFieldErrors("visit", "description"))// 检查visit对象的description字段是否出现错误
+			.andExpect(model().attributeHasFieldErrorCode("visit", "description", "Size"))// 进一步确认错误来自于@Size
+			.andExpect(status().isOk())
+			.andExpect(view().name("pets/createOrUpdateVisitForm"));
+		verify(owners, never()).save(any(Owner.class));// 确认save()没有被调用，避免无效数据进入保存步骤
+	}
+
+	@Test
+	void processNewVisitFormSuccessWhenDescriptionHasFiveCharacters() throws Exception {
+		mockMvc
+			.perform(post("/owners/{ownerId}/pets/{petId}/visits/new", TEST_OWNER_ID, TEST_PET_ID)
+				.param("date", LocalDate.now().plusDays(1).toString())
+				.param("description", "年度健康检"))
+			.andExpect(status().is3xxRedirection())
+			.andExpect(view().name("redirect:/owners/{ownerId}"));
+
+		verify(owners).save(any(Owner.class));
 	}
 
 }

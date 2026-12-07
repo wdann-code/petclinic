@@ -45,6 +45,7 @@ import jakarta.validation.constraints.Size;
  * @author Oliver Drotbohm
  * @author Wick Dynex
  */
+// 主人
 @Entity
 @Table(name = "owners")
 public class Owner extends Person {
@@ -56,7 +57,7 @@ public class Owner extends Person {
 
 	@Column
 	@NotBlank
-	@Size(max = 80)
+	@Size(min = 2, max = 80, message = "城市名称长度必须在2-80个字符之间")
 	private String city;
 
 	@Column

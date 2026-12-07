@@ -41,7 +41,7 @@ public class Visit extends BaseEntity {
 	private LocalDate date;
 
 	@NotBlank
-	@Size(max = 255)
+	@Size(min = 5, max = 255, message = "就诊描述长度必须在5-255个字符之间")
 	private String description;
 
 	/**

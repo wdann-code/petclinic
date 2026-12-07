@@ -33,6 +33,8 @@ import java.util.Objects;
  * @author Juergen Hoeller
  * @author Michael Isvy
  */
+// @Component 让 Spring 管理它；Spring Boot 的 MVC 配置会将这类 Formatter 注册到格式转换机制中，因此不需要在 Controller
+// 手动调用 parse()。
 @Component
 public class PetTypeFormatter implements Formatter<PetType> {
 
