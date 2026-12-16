@@ -1,5 +1,21 @@
 # 架构与业务设计
 
+## Day 5 事务验证（2026-12-14）
+
+正式 Service 和 Repository 配置未改动；真实 MySQL、无外层测试事务的实验已验证预约 Service 正常提交、唯一索引失败转 409 且先前提交保留。独立测试组件验证运行时异常回滚、两次写入原子性、受检异常默认提交及 rollbackFor、REQUIRED、REQUIRES_NEW、自调用和 rollback-only。具体事务表、清理方式与限制见 [Day 5 报告](DAY5_REPORT.md)。选定回归 136 项通过；不构成并发验收。
+
+## Day 4 当前实现（2026-12-09）
+
+- 新模块沿用业务分包：appointment 包包含 Entity、Repository、Service、Request/Response record DTO、REST Controller 和限定本模块的异常处理器；owner 增加只读 PetRepository，VetRepository 增加 findById。以下 Day 1–3 内容保留为历史记录，当前状态以本节为准。
+- HTTP JSON → @Valid Request DTO → Controller → 事务 Service → Repository → JPA/Hibernate → MySQL；Controller 将返回实体转换为标量 DTO。现有 Owner/Vet 页面结构未重构。
+- ScheduleService 负责创建及医生排班查询；AppointmentService 负责创建、查询、取消和完成。创建排班校验医生、严格未来时间、结束晚于开始、同医生无重叠；只做单请求正确性，不具备并发防重叠保证。
+- Clock 采用 Asia/Hong_Kong；预约/取消均要求开始前，完成允许结束时及之后。预约只从 BOOKED 转到 CANCELLED 或 COMPLETED；取消后新建预约，保留历史。
+- 状态为 AppointmentStatus + EnumType.STRING；BOOKED 生成 active_schedule_id 占用唯一值，终态生成 NULL。生成列只读，状态更新后重查/refresh；批量条件更新带 flush/clear，检查受影响行数。
+- 六个接口、availableOnly 参数、异常状态码、文件和测试清单见 [Day 4 报告](DAY4_REPORT.md)。字段校验 400、资源不存在 404、业务冲突 409；仅已识别的有效排班唯一索引重复键转 409，其他完整性错误返回通用 500。
+- 真实 MySQL JPA、Repository、Service 及完整上下文 MockMvc 请求链路已验证；最终 126 项选定回归通过。数据库测试隔离新增数据并回滚，完整请求测试核对记录主键已不存在。非并发、非完整仓库、非真实网络或生产提交验收。
+- 生产仍 ddl-auto=none、MySQL 初始化 never、open-in-view=false。默认 H2 没有新增业务表；测试不改变业务库结构。新接口没有认证授权，不具备完整生产权限控制。
+- 尚未展开事务传播/隔离和竞争控制；Day 5–6 继续。学习者与 Codex 分工及具体限制见报告。
+
 ## 当前代码事实（Day 1）
 
 单体 Spring Boot 应用，以 Spring MVC + Thymeleaf 提供页面；VetController 的 `/vets` 通过 @ResponseBody 返回数据。入口是 PetClinicApplication。

@@ -1,5 +1,14 @@
 # 每日进度
 
+## Day 5：开发、实验与知识考核完成（2026-12-14）
+
+已学习 Spring 代理、异常回滚规则和事务传播；学员独立编写事务方法和测试断言，经审查后运行真实 MySQL。正常提交、唯一索引冲突、原子回滚及传播对照均验证，最终选定回归 136 项通过。范围、实验数据清理和未覆盖事项见 [Day 5 报告](DAY5_REPORT.md)。Day 6 尚未开始。
+
+- 知识考核：独立作答 **80/92**。`readOnly` 题目因考前讲解不足而不计入独立考核分数；补讲后练习回答正确。
+- 掌握较稳：事务传播与自调用、flush 与提交、条件更新及持久化上下文。
+- 继续巩固：`throw` 与 `throws` 的区别，`rollbackFor` 与异常到达事务代理的关系；顺序唯一索引实验与真实并发验收的区别。
+- 教学过程记录：部分后续实验由 Codex 提前实现，之后已逐项补讲和考核；不把 Codex 实现视为学员独立编码。
+
 ## Day 1：已完成（2026-12-02）
 
 - 今日目标：核对本地环境，启动默认 H2 应用，认识目录与请求入口。
@@ -83,14 +92,37 @@
 - 已更新三份学习文档。保留 Maven Wrapper 异常记录，构建使用 Maven 3.9.16；保留 Day 2 成绩及补考代码仅静态审查、未编译运行的记录。
 - Day 3 收尾，无 Git 提交，不自动进入 Day 4。
 
-## Day 4：进行中（2026-12-07）
+## Day 4：开发验收完成（2026-12-07 至 2026-12-09）
 
-- 已重新读取 Schedule、Appointment、BaseEntity、Pet、Vet、MySQL 配置及 Day 3 DDL；工作区保留此前未提交修改。
-- 静态核对：IDENTITY 主键、LAZY ManyToOne、LocalDateTime 与只读生成列映射已存在；Appointment.status 实际仍为 String，尚未采用枚举。
-- 当前教学步骤：由学习者先完成预约状态枚举及 Entity 类型调整，再审查、编译和验证真实 MySQL JPA CRUD。尚未新增 Repository、Service 或预约 REST API。
-- 本轮尚未执行测试，不能将 Day 3 的 32 项通过记作 Day 4 结果。真实 MySQL 验证将使用隔离数据或独立测试库，禁止重放业务库初始化脚本或清空已有数据。
-- 取消、完成及未来排班时间边界待共同确定；未执行 Git 提交。
-- 用户提供知识验收：Day 1 60→92、Day 2 72→94、Day 3 72→92；Day 3 独立 SQL 13/25→20/25。本轮未重新考核。
+### 1. Entity 与 Repository
+
+- 完成 Schedule、Appointment 的真实 MySQL JPA 新增、查询、状态更新验证；状态改为枚举，确认取消后只读生成列变为 NULL，允许重约并保留历史。
+- 完成按医生查询、未来可预约排班的相关 NOT EXISTS、同医生重叠判断、BOOKED 存在性查询，以及返回受影响行数的条件状态更新。
+
+### 2. Service 业务规则
+
+- 新增 ScheduleService、AppointmentService，处理创建、查询、取消和完成；写入使用事务，查询使用只读事务，条件更新后重新查询。
+- 时间规则经用户确认：排班 startTime > now、endTime > startTime；预约和取消要求 now < startTime；完成允许 now >= endTime。统一香港时区 Clock，只允许 BOOKED 转为 CANCELLED/COMPLETED。
+- 同医生排班重叠由业务层拒绝，首尾相接允许；有效重复预约由生成列唯一索引兜底。仅精确识别该索引的重复键为 409，不将所有完整性异常当作重复预约。
+
+### 3. REST API 与分层
+
+- 完成六个接口：创建排班、查询医生排班、创建/查询/取消/完成预约；排班查询支持 availableOnly=true，无匹配返回 200/[]，医生不存在返回 404。
+- 沿用业务分包、构造器注入和 record DTO；Request DTO + @Valid 校验请求，Service 负责业务规则，Response DTO 不暴露 Entity。创建返回 201，查询/状态更新返回 200，全局处理 400/404/409。
+
+### 4. 编码与学习
+
+- 用户在骨架和审查支持下填写 Repository、多数 Service 及六个 Controller；列表转换使用过助手示例，属于指导下实践，不记为完全独立实现。
+- 助手完成配置、DTO/异常与注入样板、测试及排障；completeAppointment 按用户要求由助手实现。已讲解 EntityManager、Optional、JPQL、条件更新、DTO 分工及 HTTP 状态码，Day 4 未单独知识评分。
+- 前期成绩补记（用户提供）：Day 1 60→92、Day 2 72→94、Day 3 72→92；Day 3 独立 SQL 13/25→20/25。
+
+### 5. 验收与收尾
+
+- 助手使用 Maven 3.9.16 最终执行 13 个选定测试类：126 项全通过（新模块 90、原 Owner/Vet/H2 功能 36），0 failures/errors/skipped；编译、格式检查及 git diff --check 通过。
+- 覆盖单元测试、模拟 Service 的 MockMvc、真实 MySQL JPA/Service，以及完整 Spring 上下文的 MockMvc→MySQL 请求链路；数据库测试隔离新增数据并回滚，已核对完整请求测试记录归零。日志：target/day4-final-regression.log。
+- 验证边界：非全仓库、非并发、非真实网络或生产提交持久化验收。排班并发防重叠、认证授权、默认 H2 新表支持仍未实现；事务提交边界留待后续。
+- 详细文件、命令、测试统计和技术债务见 [Day 4 开发报告](DAY4_REPORT.md)。已更新架构及学习文档；Codex 未暂存或提交，保留既有 VisitController 修改，建议显式选择 Day 4 文件形成阶段提交。
+- Day 4 到此停止，不自动进入 Day 5。
 
 Day 5–Day 14：未开始。
 

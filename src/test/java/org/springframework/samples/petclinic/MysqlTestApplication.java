@@ -17,6 +17,7 @@
 package org.springframework.samples.petclinic;
 
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -35,6 +36,7 @@ public class MysqlTestApplication {
 	@ServiceConnection
 	@Profile("mysql")
 	@Bean
+	@ConditionalOnProperty(name = "petclinic.testcontainers.enabled", matchIfMissing = true)
 	static MySQLContainer container() {
 		return new MySQLContainer(DockerImageName.parse("mysql:9.7"));
 	}

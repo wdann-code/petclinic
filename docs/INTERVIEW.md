@@ -1,5 +1,41 @@
 # 学习与面试问题
 
+## Day 5：已讲解，待知识考核（2026-12-14）
+
+- ACID 的英文和含义；方法返回、SQL 执行、flush、事务提交各有什么区别？
+- Spring 代理怎样开启和结束事务？为什么同类 this 调用绕过内层事务配置？
+- RuntimeException 与 IOException 的 Java 检查规则及 Spring 默认回滚规则有什么不同？rollbackFor 的作用是什么？
+- REQUIRED 与 REQUIRES_NEW 的提交和回滚边界有何不同？事务、线程与数据库连接如何区分？
+- 外层捕获内层异常后，什么情况下会出现 UnexpectedRollbackException？
+- 如何通过没有外层测试事务的 Spring Service、独立查询及安全清理，验证真实提交与唯一索引冲突？
+
+## Day 4：已讲解与待巩固（2026-12-07 至 2026-12-09）
+
+开发验收完成，最终 126 项选定测试通过；未进行 Day 4 单独知识评分，不以自动化测试替代独立解释能力。
+
+已结合项目讲解：
+
+- DataJpaTest 与 SpringBootTest 的范围、测试事务默认回滚；AutoConfigureTestDatabase(Replace.NONE)、ActiveProfiles 和显式系统属性开关。
+- EntityManager 的 persist/find/flush/clear/refresh、受管理实体脏检查；Repository 默认实现通过 EntityManager 操作，继承 JpaRepository 不等于继承 EntityManager。
+- 派生查询使用实体属性路径；JPQL 使用实体及 Java 属性，SQL 使用表/列；相关 NOT EXISTS 必须关联外层排班。存在历史 CANCELLED 不代表没有新的 BOOKED。
+- 枚举与字符串类型差异、@Param 精确命名、条件更新受影响行数 0 的多种含义、更新后不能直接返回旧对象。
+- Request DTO 是请求数据容器，不是额外执行逻辑的一层；Controller 接收/校验/响应，Service 组合业务规则，Repository 查询/保存，Entity 表示持久化关联。
+- @Valid 校验当前请求对象；BindingResult 可用于表单错误回显，不能自动判断医生存在或排班重叠。新 REST 使用全局错误处理，不重复把 BindingResult 传到 Service。
+- ResponseEntity.ok(dto) 对应 200；创建新资源使用 201；不存在与业务冲突分别用 404/409。
+- Optional 在 Repository 边界由 Service 解包；Controller 拿到实体后不再 orElseThrow。ArrayList 必须实例化，for 循环逐条转换 DTO，空列表仍返回 200/[]。
+
+实际编码记录：用户填写 Repository 核心查询、多数 Service 和六个 Controller。初稿出现分号/注解大小写/exists 与参数拼写、字符串替代枚举、不存在的实体构造器、Optional 返回类型、DTO 漏 ID、列表未初始化等问题，经审查修改。列表循环使用过助手完整示例；completeAppointment 按用户明确要求由助手实现，因此不算独立编写。
+
+后续可独立复述或重写（本次未考试）：
+
+1. 不看源码写出同医生重叠查询，并解释为什么参数依次是 newEndTime、newStartTime，首尾相接为什么允许。
+2. 写出相关 NOT EXISTS，说明删掉 a.schedule.id = s.id 后会造成什么问题。
+3. 用五步描述取消预约，解释预检查后为什么仍需要条件更新，以及 0 行为何不一定是不存在。
+4. 手写一个 Service 的 Optional 查询和一个 DTO 列表 for 循环；明确在哪层返回 404/200。
+5. 区分单元测试、模拟 Service 的 MockMvc、真实 MySQL 数据层、完整上下文 MockMvc+MySQL、真实网络请求及并发测试。
+
+事务传播、隔离、生产提交/回滚边界留到 Day 5；竞争与并发防重叠留到 Day 6。本次不自动继续。
+
 ## Day 1：复习问题（核心知识验收已通过）
 
 1. 为什么 java -version 是 21，而 pom.xml 的 java.version 是 17？Maven 实际使用哪个 JDK，如何确认？
