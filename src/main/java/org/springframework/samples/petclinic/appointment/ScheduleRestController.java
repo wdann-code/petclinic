@@ -18,15 +18,18 @@ public class ScheduleRestController {
 
 	private final ScheduleService schedules;
 
-	public ScheduleRestController(ScheduleService schedules) {
+	private final ScheduleRetryService scheduleCreation;
+
+	public ScheduleRestController(ScheduleService schedules, ScheduleRetryService scheduleCreation) {
 		this.schedules = schedules;
+		this.scheduleCreation = scheduleCreation;
 	}
 
 	@PostMapping("/api/schedules")
 	public ResponseEntity<ScheduleDto> createSchedule(@Valid @RequestBody CreateScheduleRequest request) {
 
 		// 1. 创建排班记录并保存
-		Schedule schedule = schedules.createSchedule(request.vetId(), request.startTime(), request.endTime());
+		Schedule schedule = scheduleCreation.createSchedule(request.vetId(), request.startTime(), request.endTime());
 		ScheduleDto dto = new ScheduleDto(schedule.getId(), schedule.getVet().getId(), schedule.getStartTime(),
 				schedule.getEndTime());
 		// 3. 返回201

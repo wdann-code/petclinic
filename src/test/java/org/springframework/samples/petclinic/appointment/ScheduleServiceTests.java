@@ -56,7 +56,7 @@ class ScheduleServiceTests {
 
 	@Test
 	void shouldRejectMissingVetBeforeCheckingOverlap() {
-		when(vets.findById(1)).thenReturn(Optional.empty());
+		when(vets.findByIdForUpdate(1)).thenReturn(Optional.empty());
 		assertThatThrownBy(() -> service.createSchedule(1, now.plusHours(1), now.plusHours(2)))
 			.isInstanceOf(ResourceNotFoundException.class);
 		verifyNoInteractions(schedules);

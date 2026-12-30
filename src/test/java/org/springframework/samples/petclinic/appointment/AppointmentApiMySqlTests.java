@@ -11,6 +11,7 @@ import java.util.List;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,7 +32,9 @@ import org.springframework.samples.petclinic.vet.Vet;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doReturn;
@@ -41,8 +44,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Full Spring context and MockMvc with real MySQL. Each test rolls back its own fixtures.
- * This exercises the request chain, not a network server or concurrent requests.
+ * Full Spring context and MockMvc with real MySQL. Fixtures are committed before requests
+ * and removed in independent transactions afterwards; no enclosing test transaction. This
+ * exercises the request chain, not a network server or concurrent requests.
  */
 @SpringBootTest(properties = { "spring.sql.init.mode=never", "spring.jpa.hibernate.ddl-auto=none",
 		"spring.jpa.open-in-view=false", "spring.docker.compose.enabled=false",
@@ -51,7 +55,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("mysql")
 @EnabledIfSystemProperty(named = "petclinic.mysql.mapping", matches = "true")
 @Import(AppointmentApiMySqlTests.TimeConfiguration.class)
-@Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AppointmentApiMySqlTests {
 
@@ -74,6 +77,11 @@ class AppointmentApiMySqlTests {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
+
+	private TransactionTemplate independent;
 
 	@MockitoSpyBean
 	private AppointmentRepository appointments;
@@ -101,22 +109,26 @@ class AppointmentApiMySqlTests {
 
 	@BeforeEach
 	void createIsolatedFixtures() {
-		vet = new Vet();
-		vet.setFirstName("Day4ApiFixture");
-		vet.setLastName("Test");
-		entityManager.persist(vet);
-		vetIds.add(vet.getId());
-		PetType type = new PetType();
-		type.setName("day4-api-fixture");
-		entityManager.persist(type);
-		typeIds.add(type.getId());
-		pet = new Pet();
-		pet.setName("Day4ApiFixture");
-		pet.setBirthDate(LocalDate.of(2020, 1, 1));
-		pet.setType(type);
-		entityManager.persist(pet);
-		petIds.add(pet.getId());
-		entityManager.flush();
+		independent = new TransactionTemplate(transactionManager);
+		independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+		independent.executeWithoutResult(status -> {
+			vet = new Vet();
+			vet.setFirstName("Day4ApiFixture");
+			vet.setLastName("Test");
+			entityManager.persist(vet);
+			vetIds.add(vet.getId());
+			PetType type = new PetType();
+			type.setName("day4-api-fixture");
+			entityManager.persist(type);
+			typeIds.add(type.getId());
+			pet = new Pet();
+			pet.setName("Day4ApiFixture");
+			pet.setBirthDate(LocalDate.of(2020, 1, 1));
+			pet.setType(type);
+			entityManager.persist(pet);
+			petIds.add(pet.getId());
+			entityManager.flush();
+		});
 	}
 
 	@Test
@@ -162,10 +174,11 @@ class AppointmentApiMySqlTests {
 	void shouldRejectBookingAndCancellationAtStart() throws Exception {
 		int scheduleId = createSchedule(now.plusHours(1));
 		int appointmentId = createAppointment(scheduleId);
-		Schedule schedule = entityManager.find(Schedule.class, scheduleId);
-		schedule.setStartTime(now);
-		entityManager.flush();
-		entityManager.clear();
+		independent.executeWithoutResult(status -> {
+			Schedule schedule = entityManager.find(Schedule.class, scheduleId);
+			schedule.setStartTime(now);
+			entityManager.flush();
+		});
 		mvc.perform(post("/api/appointments").contentType(MediaType.APPLICATION_JSON).content(bookingBody(scheduleId)))
 			.andExpect(status().isConflict());
 		mvc.perform(post("/api/appointments/{id}/cancel", appointmentId)).andExpect(status().isConflict());
@@ -176,11 +189,12 @@ class AppointmentApiMySqlTests {
 		int scheduleId = createSchedule(now.plusHours(1));
 		int appointmentId = createAppointment(scheduleId);
 		mvc.perform(post("/api/appointments/{id}/complete", appointmentId)).andExpect(status().isConflict());
-		Schedule schedule = entityManager.find(Schedule.class, scheduleId);
-		schedule.setStartTime(now.minusHours(1));
-		schedule.setEndTime(now);
-		entityManager.flush();
-		entityManager.clear();
+		independent.executeWithoutResult(status -> {
+			Schedule schedule = entityManager.find(Schedule.class, scheduleId);
+			schedule.setStartTime(now.minusHours(1));
+			schedule.setEndTime(now);
+			entityManager.flush();
+		});
 		mvc.perform(post("/api/appointments/{id}/complete", appointmentId))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.status").value("COMPLETED"));
@@ -227,11 +241,30 @@ class AppointmentApiMySqlTests {
 		mvc.perform(post("/api/appointments").contentType(MediaType.APPLICATION_JSON).content(bookingBody(scheduleId)))
 			.andExpect(status().isConflict())
 			.andExpect(jsonPath("$.detail").value("排班已被预约"));
-		// The SQL error invalidates this persistence context; do not query it again.
+		// The failed request's transaction is over before the handler returns 409.
+	}
+
+	@AfterEach
+	void removeOnlyRecordedFixtures() {
+		if (independent == null)
+			return;
+		independent.executeWithoutResult(status -> {
+			for (int id : vetIds) {
+				jdbc.update("delete from appointments where schedule_id in (select id from schedules where vet_id=?)",
+						id);
+				jdbc.update("delete from schedules where vet_id=?", id);
+			}
+			for (int id : petIds)
+				jdbc.update("delete from pets where id=?", id);
+			for (int id : typeIds)
+				jdbc.update("delete from types where id=?", id);
+			for (int id : vetIds)
+				jdbc.update("delete from vets where id=?", id);
+		});
 	}
 
 	@AfterAll
-	void verifyAllRecordedFixtureIdsWereRolledBack() {
+	void verifyAllRecordedFixtureIdsWereRemoved() {
 		for (Integer id : appointmentIds) {
 			assertThat(jdbc.queryForObject("select count(*) from appointments where id=?", Integer.class, id)).isZero();
 		}

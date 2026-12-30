@@ -2,17 +2,21 @@ package org.springframework.samples.petclinic.appointment;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.sql.SQLException;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.samples.petclinic.vet.Vet;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.aMapWithSize;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -38,6 +42,49 @@ class ScheduleRestControllerTests {
 	@MockitoBean
 	private ScheduleService schedules;
 
+	@MockitoBean
+	private ScheduleRetryService scheduleCreation;
+
+	@Test
+	void shouldReturn503AfterRetryExhaustionWithoutExposingCause() throws Exception {
+		given(scheduleCreation.createSchedule(1, START, END)).willThrow(
+				new ScheduleTemporarilyUnavailableException(3, new IllegalStateException("internal SQL secret")));
+		mvc.perform(post("/api/schedules").contentType(MediaType.APPLICATION_JSON).content(REQUEST))
+			.andExpect(status().isServiceUnavailable())
+			.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+			.andExpect(jsonPath("$.status").value(503))
+			.andExpect(jsonPath("$.detail").value("排班创建暂时不可用，请稍后重试"))
+			.andExpect(jsonPath("$.cause").doesNotExist())
+			.andExpect(jsonPath("$.stackTrace").doesNotExist());
+		verifyNoInteractions(schedules);
+	}
+
+	@Test
+	void shouldNotMislabelDeadlockOrLockTimeoutAs409() throws Exception {
+		for (int code : new int[] { 1213, 1205 }) {
+			willThrow(new CannotAcquireLockException("internal SQL secret",
+					new SQLException("internal SQL secret", code == 1213 ? "40001" : "HY000", code)))
+				.given(scheduleCreation)
+				.createSchedule(1, START, END);
+			mvc.perform(post("/api/schedules").contentType(MediaType.APPLICATION_JSON).content(REQUEST))
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.detail").value("数据库暂时繁忙，请稍后重试"));
+		}
+	}
+
+	@Test
+	void shouldHideUnknownDatabaseAndRuntimeFailures() throws Exception {
+		given(scheduleCreation.createSchedule(1, START, END))
+			.willThrow(new DataAccessResourceFailureException("internal SQL secret"));
+		mvc.perform(post("/api/schedules").contentType(MediaType.APPLICATION_JSON).content(REQUEST))
+			.andExpect(status().isInternalServerError())
+			.andExpect(jsonPath("$.detail").value("数据访问失败"));
+		willThrow(new IllegalStateException("internal secret")).given(scheduleCreation).createSchedule(1, START, END);
+		mvc.perform(post("/api/schedules").contentType(MediaType.APPLICATION_JSON).content(REQUEST))
+			.andExpect(status().isInternalServerError())
+			.andExpect(jsonPath("$.detail").value("请求处理失败"));
+	}
+
 	@Test
 	void shouldReturnCreatedScheduleDto() throws Exception {
 		Vet vet = new Vet();
@@ -47,7 +94,7 @@ class ScheduleRestControllerTests {
 		saved.setVet(vet);
 		saved.setStartTime(START);
 		saved.setEndTime(END);
-		given(schedules.createSchedule(1, START, END)).willReturn(saved);
+		given(scheduleCreation.createSchedule(1, START, END)).willReturn(saved);
 		mvc.perform(post("/api/schedules").contentType(MediaType.APPLICATION_JSON).content(REQUEST))
 			.andExpect(status().isCreated())
 			.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -57,7 +104,7 @@ class ScheduleRestControllerTests {
 			.andExpect(jsonPath("$.startTime").value("2030-01-02T11:00:00"))
 			.andExpect(jsonPath("$.endTime").value("2030-01-02T12:00:00"))
 			.andExpect(jsonPath("$.vet").doesNotExist());
-		verify(schedules).createSchedule(1, START, END);
+		verify(scheduleCreation).createSchedule(1, START, END);
 	}
 
 	@Test
@@ -69,7 +116,7 @@ class ScheduleRestControllerTests {
 			.andExpect(jsonPath("$.errors.vetId").exists())
 			.andExpect(jsonPath("$.errors.startTime").exists())
 			.andExpect(jsonPath("$.errors.endTime").exists());
-		verifyNoInteractions(schedules);
+		verifyNoInteractions(schedules, scheduleCreation);
 	}
 
 	@Test
@@ -80,7 +127,7 @@ class ScheduleRestControllerTests {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.errors.vetId").exists());
 		}
-		verifyNoInteractions(schedules);
+		verifyNoInteractions(schedules, scheduleCreation);
 	}
 
 	@Test
@@ -90,12 +137,12 @@ class ScheduleRestControllerTests {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.status").value(400));
 		}
-		verifyNoInteractions(schedules);
+		verifyNoInteractions(schedules, scheduleCreation);
 	}
 
 	@Test
 	void shouldMapBusinessTimeErrorToBadRequest() throws Exception {
-		given(schedules.createSchedule(1, START, END)).willThrow(new InvalidRequestException("时间不合法"));
+		given(scheduleCreation.createSchedule(1, START, END)).willThrow(new InvalidRequestException("时间不合法"));
 		mvc.perform(post("/api/schedules").contentType(MediaType.APPLICATION_JSON).content(REQUEST))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.detail").value("时间不合法"));
@@ -103,7 +150,7 @@ class ScheduleRestControllerTests {
 
 	@Test
 	void shouldMapMissingVetToNotFound() throws Exception {
-		given(schedules.createSchedule(1, START, END)).willThrow(new ResourceNotFoundException("医生不存在"));
+		given(scheduleCreation.createSchedule(1, START, END)).willThrow(new ResourceNotFoundException("医生不存在"));
 		mvc.perform(post("/api/schedules").contentType(MediaType.APPLICATION_JSON).content(REQUEST))
 			.andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.status").value(404));
@@ -111,7 +158,7 @@ class ScheduleRestControllerTests {
 
 	@Test
 	void shouldMapOverlapToConflict() throws Exception {
-		given(schedules.createSchedule(1, START, END)).willThrow(new BusinessConflictException("排班重叠"));
+		given(scheduleCreation.createSchedule(1, START, END)).willThrow(new BusinessConflictException("排班重叠"));
 		mvc.perform(post("/api/schedules").contentType(MediaType.APPLICATION_JSON).content(REQUEST))
 			.andExpect(status().isConflict())
 			.andExpect(jsonPath("$.status").value(409));
@@ -165,13 +212,13 @@ class ScheduleRestControllerTests {
 	@Test
 	void shouldRejectNonNumericVetPathBeforeCallingService() throws Exception {
 		mvc.perform(get("/api/vets/invalid/schedules")).andExpect(status().isBadRequest());
-		verifyNoInteractions(schedules);
+		verifyNoInteractions(schedules, scheduleCreation);
 	}
 
 	@Test
 	void shouldRejectInvalidAvailabilityFlagBeforeCallingService() throws Exception {
 		mvc.perform(get("/api/vets/1/schedules").param("availableOnly", "invalid")).andExpect(status().isBadRequest());
-		verifyNoInteractions(schedules);
+		verifyNoInteractions(schedules, scheduleCreation);
 	}
 
 	private Schedule schedule(Integer id, LocalDateTime start) {

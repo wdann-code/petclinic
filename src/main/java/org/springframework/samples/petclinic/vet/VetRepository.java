@@ -25,6 +25,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Collection;
 import java.util.Optional;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
 /**
  * Repository class for <code>Vet</code> domain objects All method names are compliant
  * with Spring Data naming conventions so this interface can easily be extended for Spring
@@ -58,5 +63,14 @@ public interface VetRepository extends Repository<Vet, Integer> {
 	@Transactional(readOnly = true)
 	@Cacheable("vets")
 	Page<Vet> findAll(Pageable pageable) throws DataAccessException;
+
+	// 医生锁，悲观写锁，@lock会将悲观写锁要求交给JPA，再由hibernate生成数据库SQL，注解最终仍然落实成数据库锁
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+			select v
+			from Vet v
+			where v.id = :id
+			""")
+	Optional<Vet> findByIdForUpdate(@Param("id") Integer id);
 
 }

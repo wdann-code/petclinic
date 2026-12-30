@@ -64,17 +64,19 @@ class VisitController {
 	public Visit loadPetWithVisit(@PathVariable("ownerId") int ownerId, @PathVariable("petId") int petId,
 			Map<String, Object> model) {
 		Optional<Owner> optionalOwner = owners.findById(ownerId);
+		// 1. 根据ownerID查询主人
 		Owner owner = optionalOwner.orElseThrow(() -> new IllegalArgumentException(
 				"Owner not found with id: " + ownerId + ". Please ensure the ID is correct "));
-
+		// 2. 在这个主人的宠物中查找petID
 		Pet pet = owner.getPet(petId);
 		if (pet == null) {
 			throw new IllegalArgumentException(
 					"Pet with id " + petId + " not found for owner with id " + ownerId + ".");
 		}
+		// 3. 将页面需要的数据放入Model
 		model.put("pet", pet);
 		model.put("owner", owner);
-
+		// 4. 创建新的就诊记录
 		Visit visit = new Visit();
 		pet.addVisit(visit);
 		return visit;
